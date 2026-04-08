@@ -3,132 +3,102 @@ import java.util.*;
 class Reservation {
     String guestName;
     String roomType;
-    String roomId;
 
-    Reservation(String guestName, String roomType, String roomId) {
+    Reservation(String guestName, String roomType) {
         this.guestName = guestName;
         this.roomType = roomType;
-        this.roomId = roomId;
+    }
+}
+
+class BookingQueue {
+    private Queue<Reservation> queue = new LinkedList<>();
+
+    synchronized void addRequest(Reservation r) {
+        queue.add(r);
+    }
+
+    synchronized Reservation getRequest() {
+        return queue.poll();
+    }
+
+    synchronized boolean isEmpty() {
+        return queue.isEmpty();
     }
 }
 
 class RoomInventory {
-    private Map<String, Integer> inventory;
-
-    RoomInventory() {
-        inventory = new HashMap<>();
-    }
+    private Map<String, Integer> inventory = new HashMap<>();
 
     void addRoom(String type, int count) {
         inventory.put(type, count);
     }
 
-    int getAvailability(String type) {
+    synchronized boolean allocateRoom(String type) {
+        int available = inventory.getOrDefault(type, 0);
+        if (available > 0) {
+            inventory.put(type, available - 1);
+            return true;
+        }
+        return false;
+    }
+
+    synchronized int getAvailability(String type) {
         return inventory.getOrDefault(type, 0);
     }
-
-    void increment(String type) {
-        inventory.put(type, getAvailability(type) + 1);
-    }
-
-    void decrement(String type) {
-        inventory.put(type, getAvailability(type) - 1);
-    }
 }
 
-class BookingHistory {
-    private Map<String, Reservation> bookings;
+class BookingProcessor implements Runnable {
+    private BookingQueue queue;
+    private RoomInventory inventory;
 
-    BookingHistory() {
-        bookings = new HashMap<>();
+    BookingProcessor(BookingQueue queue, RoomInventory inventory) {
+        this.queue = queue;
+        this.inventory = inventory;
     }
 
-    void addReservation(Reservation r) {
-        bookings.put(r.roomId, r);
-    }
+    public void run() {
+        while (true) {
+            Reservation r;
 
-    Reservation getReservation(String roomId) {
-        return bookings.get(roomId);
-    }
+            synchronized (queue) {
+                if (queue.isEmpty()) break;
+                r = queue.getRequest();
+            }
 
-    void removeReservation(String roomId) {
-        bookings.remove(roomId);
-    }
-}
+            if (r != null) {
+                boolean success = inventory.allocateRoom(r.roomType);
 
-class BookingService {
-    private int idCounter = 1;
-
-    Reservation book(String guestName, String roomType, RoomInventory inventory) {
-        if (inventory.getAvailability(roomType) <= 0) {
-            System.out.println("Booking Failed for " + guestName);
-            return null;
-        }
-
-        String roomId = roomType.replaceAll(" ", "").toUpperCase() + "-" + idCounter++;
-        inventory.decrement(roomType);
-
-        System.out.println("Booking Confirmed | Guest: " + guestName +
-                " | Room Type: " + roomType +
-                " | Room ID: " + roomId);
-
-        return new Reservation(guestName, roomType, roomId);
-    }
-}
-
-class CancellationService {
-    private Stack<String> rollbackStack;
-
-    CancellationService() {
-        rollbackStack = new Stack<>();
-    }
-
-    void cancel(String roomId, BookingHistory history, RoomInventory inventory) {
-        Reservation r = history.getReservation(roomId);
-
-        if (r == null) {
-            System.out.println("Cancellation Failed: Invalid Room ID " + roomId);
-            return;
-        }
-
-        rollbackStack.push(roomId);
-
-        inventory.increment(r.roomType);
-
-        history.removeReservation(roomId);
-
-        System.out.println("Cancellation Successful | Room ID: " + roomId);
-    }
-
-    void showRollbackStack() {
-        System.out.println("\nRollback Stack:");
-        for (String id : rollbackStack) {
-            System.out.println(id);
+                if (success) {
+                    System.out.println(Thread.currentThread().getName() +
+                            " confirmed booking for " + r.guestName +
+                            " (" + r.roomType + ")");
+                } else {
+                    System.out.println(Thread.currentThread().getName() +
+                            " failed booking for " + r.guestName +
+                            " (" + r.roomType + ")");
+                }
+            }
         }
     }
 }
 
-public class UseCase10BookingCancellation {
+public class UseCase11ConcurrentBookingSimulation {
     public static void main(String[] args) {
         RoomInventory inventory = new RoomInventory();
         inventory.addRoom("Single Room", 2);
 
-        BookingService bookingService = new BookingService();
-        BookingHistory history = new BookingHistory();
+        BookingQueue queue = new BookingQueue();
+        queue.addRequest(new Reservation("Pooja", "Single Room"));
+        queue.addRequest(new Reservation("Rahul", "Single Room"));
+        queue.addRequest(new Reservation("Anjali", "Single Room"));
+        queue.addRequest(new Reservation("Kiran", "Single Room"));
 
-        Reservation r1 = bookingService.book("Pooja", "Single Room", inventory);
-        Reservation r2 = bookingService.book("Rahul", "Single Room", inventory);
+        System.out.println("Book My Stay App - Version 11.1\n");
 
-        if (r1 != null) history.addReservation(r1);
-        if (r2 != null) history.addReservation(r2);
+        Thread t1 = new Thread(new BookingProcessor(queue, inventory), "Thread-1");
+        Thread t2 = new Thread(new BookingProcessor(queue, inventory), "Thread-2");
 
-        System.out.println("\nInventory After Booking: " + inventory.getAvailability("Single Room"));
-
-        CancellationService cancelService = new CancellationService();
-        cancelService.cancel(r2.roomId, history, inventory);
-
-        System.out.println("Inventory After Cancellation: " + inventory.getAvailability("Single Room"));
-
-        cancelService.showRollbackStack();
+        t1.start();
+        t2.start();
     }
 }
