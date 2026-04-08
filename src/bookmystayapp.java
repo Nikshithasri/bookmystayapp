@@ -1,8 +1,14 @@
 import java.util.*;
 
-class InvalidBookingException extends Exception {
-    InvalidBookingException(String message) {
-        super(message);
+class Reservation {
+    String guestName;
+    String roomType;
+    String roomId;
+
+    Reservation(String guestName, String roomType, String roomId) {
+        this.guestName = guestName;
+        this.roomType = roomType;
+        this.roomId = roomId;
     }
 }
 
@@ -17,64 +23,112 @@ class RoomInventory {
         inventory.put(type, count);
     }
 
-    int getAvailability(String type) throws InvalidBookingException {
-        if (!inventory.containsKey(type)) {
-            throw new InvalidBookingException("Invalid room type: " + type);
-        }
-        return inventory.get(type);
+    int getAvailability(String type) {
+        return inventory.getOrDefault(type, 0);
     }
 
-    void decrement(String type) throws InvalidBookingException {
-        int available = getAvailability(type);
-        if (available <= 0) {
-            throw new InvalidBookingException("No availability for room type: " + type);
-        }
-        inventory.put(type, available - 1);
+    void increment(String type) {
+        inventory.put(type, getAvailability(type) + 1);
+    }
+
+    void decrement(String type) {
+        inventory.put(type, getAvailability(type) - 1);
+    }
+}
+
+class BookingHistory {
+    private Map<String, Reservation> bookings;
+
+    BookingHistory() {
+        bookings = new HashMap<>();
+    }
+
+    void addReservation(Reservation r) {
+        bookings.put(r.roomId, r);
+    }
+
+    Reservation getReservation(String roomId) {
+        return bookings.get(roomId);
+    }
+
+    void removeReservation(String roomId) {
+        bookings.remove(roomId);
     }
 }
 
 class BookingService {
     private int idCounter = 1;
 
-    void bookRoom(String guestName, String roomType, RoomInventory inventory) throws InvalidBookingException {
-        if (guestName == null || guestName.isEmpty()) {
-            throw new InvalidBookingException("Guest name cannot be empty");
-        }
-
-        int available = inventory.getAvailability(roomType);
-
-        if (available <= 0) {
-            throw new InvalidBookingException("Room not available: " + roomType);
+    Reservation book(String guestName, String roomType, RoomInventory inventory) {
+        if (inventory.getAvailability(roomType) <= 0) {
+            System.out.println("Booking Failed for " + guestName);
+            return null;
         }
 
         String roomId = roomType.replaceAll(" ", "").toUpperCase() + "-" + idCounter++;
-
         inventory.decrement(roomType);
 
         System.out.println("Booking Confirmed | Guest: " + guestName +
                 " | Room Type: " + roomType +
                 " | Room ID: " + roomId);
+
+        return new Reservation(guestName, roomType, roomId);
     }
 }
 
-public class UseCase9ErrorHandlingValidation {
-    public static void main(String[] args) {
-        RoomInventory inventory = new RoomInventory();
-        inventory.addRoom("Single Room", 1);
-        inventory.addRoom("Double Room", 0);
+class CancellationService {
+    private Stack<String> rollbackStack;
 
-        BookingService service = new BookingService();
+    CancellationService() {
+        rollbackStack = new Stack<>();
+    }
 
-        System.out.println("Book My Stay App - Version 9.1\n");
+    void cancel(String roomId, BookingHistory history, RoomInventory inventory) {
+        Reservation r = history.getReservation(roomId);
 
-        try {
-            service.bookRoom("Pooja", "Single Room", inventory);
-            service.bookRoom("Rahul", "Double Room", inventory);
-            service.bookRoom("", "Suite Room", inventory);
-        } catch (InvalidBookingException e) {
-            System.out.println("Booking Failed: " + e.getMessage());
+        if (r == null) {
+            System.out.println("Cancellation Failed: Invalid Room ID " + roomId);
+            return;
         }
 
-        System.out.println("\nSystem continues running safely...");
+        rollbackStack.push(roomId);
+
+        inventory.increment(r.roomType);
+
+        history.removeReservation(roomId);
+
+        System.out.println("Cancellation Successful | Room ID: " + roomId);
+    }
+
+    void showRollbackStack() {
+        System.out.println("\nRollback Stack:");
+        for (String id : rollbackStack) {
+            System.out.println(id);
+        }
+    }
+}
+
+public class UseCase10BookingCancellation {
+    public static void main(String[] args) {
+        RoomInventory inventory = new RoomInventory();
+        inventory.addRoom("Single Room", 2);
+
+        BookingService bookingService = new BookingService();
+        BookingHistory history = new BookingHistory();
+
+        Reservation r1 = bookingService.book("Pooja", "Single Room", inventory);
+        Reservation r2 = bookingService.book("Rahul", "Single Room", inventory);
+
+        if (r1 != null) history.addReservation(r1);
+        if (r2 != null) history.addReservation(r2);
+
+        System.out.println("\nInventory After Booking: " + inventory.getAvailability("Single Room"));
+
+        CancellationService cancelService = new CancellationService();
+        cancelService.cancel(r2.roomId, history, inventory);
+
+        System.out.println("Inventory After Cancellation: " + inventory.getAvailability("Single Room"));
+
+        cancelService.showRollbackStack();
     }
 }
