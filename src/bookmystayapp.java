@@ -51,42 +51,38 @@ class RoomInventory {
     int getAvailability(String type) {
         return inventory.getOrDefault(type, 0);
     }
+}
 
-    void updateAvailability(String type, int count) {
-        inventory.put(type, count);
-    }
+class SearchService {
+    void searchAvailableRooms(Room[] rooms, RoomInventory inventory) {
+        System.out.println("Available Rooms:\n");
 
-    void displayInventory() {
-        for (String type : inventory.keySet()) {
-            System.out.println(type + " Available: " + inventory.get(type));
+        for (Room room : rooms) {
+            int available = inventory.getAvailability(room.type);
+            if (available > 0) {
+                room.displayDetails();
+                System.out.println("Available: " + available + "\n");
+            }
         }
     }
 }
 
-public class UseCase3InventorySetup {
+public class UseCase4RoomSearch {
     public static void main(String[] args) {
         Room single = new SingleRoom();
         Room dbl = new DoubleRoom();
         Room suite = new SuiteRoom();
 
         RoomInventory inventory = new RoomInventory();
-
         inventory.addRoom(single.type, 5);
-        inventory.addRoom(dbl.type, 3);
+        inventory.addRoom(dbl.type, 0);
         inventory.addRoom(suite.type, 2);
 
-        System.out.println("Book My Stay App - Version 3.1\n");
+        Room[] rooms = {single, dbl, suite};
 
-        single.displayDetails();
-        System.out.println("Available: " + inventory.getAvailability(single.type) + "\n");
+        System.out.println("Book My Stay App - Version 4.1\n");
 
-        dbl.displayDetails();
-        System.out.println("Available: " + inventory.getAvailability(dbl.type) + "\n");
-
-        suite.displayDetails();
-        System.out.println("Available: " + inventory.getAvailability(suite.type) + "\n");
-
-        System.out.println("Inventory Summary:");
-        inventory.displayInventory();
+        SearchService searchService = new SearchService();
+        searchService.searchAvailableRooms(rooms, inventory);
     }
 }
